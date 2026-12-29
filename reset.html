@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src https://zbbwphvgsmfncsqdgnvq.supabase.co; base-uri 'none'; form-action 'none'"><title>איפוס סיסמה | ניהול נהורה+</title>
+<style>*,*::before,*::after{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#fffaf4;color:#28351d;min-height:100dvh;display:grid;place-items:center;font-family:Arial,sans-serif;padding:20px;line-height:1.6}main{max-width:440px;width:100%;background:#fff;border:1px solid #c8cbbf;padding:28px;border-radius:18px;box-shadow:0 12px 28px #24310e12}h1{font-size:1.65rem;line-height:1.3;margin:0 0 12px}.brand{font-weight:bold;color:#556b2f;margin:0 0 8px}label{font-weight:bold;display:block;margin-top:14px}input,button{font:inherit;width:100%;border:1px solid #73786c;padding:12px;border-radius:8px;min-height:48px;margin-top:6px}button{cursor:pointer;background:#475c26;color:white;border-color:#475c26;font-weight:bold;margin-top:20px}button:disabled{opacity:.6;cursor:wait}a{color:#36551f;font-weight:bold;display:inline-block;margin-top:20px}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #93610f;outline-offset:3px}#msg{min-height:1.6em;margin:12px 0}.error{color:#a01414;font-weight:bold}</style></head>
+<body><main><p class="brand">נהורה+ · מערכת הניהול</p><h1>איפוס סיסמה</h1><p id="msg" role="status" aria-live="polite">הזינו את כתובת האימייל של חשבון הניהול.</p>
+<form id="request"><label for="email">כתובת אימייל</label><input id="email" name="email" type="email" autocomplete="email" required dir="ltr"><button type="submit">שלחו קישור לאיפוס סיסמה</button></form>
+<form id="newpass" hidden><label for="p1">סיסמה חדשה (לפחות 12 תווים)</label><input id="p1" type="password" autocomplete="new-password" minlength="12" required><label for="p2">אימות סיסמה חדשה</label><input id="p2" type="password" autocomplete="new-password" minlength="12" required><button type="submit">שמירת סיסמה חדשה</button></form>
+<a href="./admin.html">חזרה לכניסה לניהול</a></main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script>
+const out=document.getElementById('msg'), requestForm=document.getElementById('request'), newForm=document.getElementById('newpass'), title=document.querySelector('h1');
+const redirect='https://arad24613-web.github.io/nehora-admin/reset.html';
+const params=new URLSearchParams(location.hash.slice(1));
+const recoveryLink=params.get('type')==='recovery' && params.has('access_token');
+const linkError=params.has('error')||new URLSearchParams(location.search).has('error');
+const sb=window.supabase.createClient("https://zbbwphvgsmfncsqdgnvq.supabase.co","sb_publishable_Kc8uovy3o4YGuT9setkJEQ_8YAVG9Gh",{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:true,flowType:'implicit'}});
+let ready=false, checking=false;
+function say(text, error=false){out.textContent=text;out.className=error?'error':'';}
+async function showRecovery(){
+ if(checking||ready)return;checking=true;
+ try{
+  const {data,error}=await sb.auth.getUser();
+  if(error||!data.user)throw Error('session');
+  const {data:admin,error:adminError}=await sb.rpc('is_admin');
+  if(adminError||admin!==true)throw Error('admin');
+  ready=true;requestForm.hidden=true;newForm.hidden=false;title.textContent='בחירת סיסמה חדשה';say('בחרו סיסמה חדשה וחזקה לחשבון הניהול.');
+  document.getElementById('p1').focus();
+ }catch(e){say('הקישור אינו תקין או שאין לחשבון הרשאת מנהל. בקשו קישור חדש.',true);requestForm.hidden=false;newForm.hidden=true;}
+ finally{checking=false;}
+}
+sb.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'&&session)setTimeout(showRecovery,0);});
+(async()=>{if(linkError){say('קישור האיפוס לא תקין או שפג תוקפו. בקשו קישור חדש.',true);return;}if(recoveryLink){const {data}=await sb.auth.getSession();if(data.session)await showRecovery();else say('קישור האיפוס לא תקין או שפג תוקפו. בקשו קישור חדש.',true);}})();
+requestForm.addEventListener('submit',async e=>{e.preventDefault();const b=requestForm.querySelector('button');b.disabled=true;say('שולח בקשת איפוס…');try{const {error}=await sb.auth.resetPasswordForEmail(document.getElementById('email').value.trim(),{redirectTo:redirect});if(error)throw error;say('אם הכתובת מורשית, יישלח למייל קישור לאיפוס. בדקו גם ספאם.');}catch(e){say('לא הצלחנו לשלוח את הקישור. המתינו מעט ונסו שוב, או פנו למנהל הפרויקט.',true);}finally{b.disabled=false;}});
+newForm.addEventListener('submit',async e=>{e.preventDefault();if(!ready)return;
+ const p=document.getElementById('p1'),q=document.getElementById('p2'),b=newForm.querySelector('button');if(p.value.length<12){say('הסיסמה חייבת להכיל לפחות 12 תווים.',true);return;}if(p.value!==q.value){say('הסיסמאות לא זהות.',true);return;}
+ b.disabled=true;say('מעדכן את הסיסמה…');
+ try{const {error}=await sb.auth.updateUser({password:p.value});if(error)throw error;p.value='';q.value='';ready=false;newForm.hidden=true;title.textContent='הסיסמה עודכנה';say('הסיסמה החדשה נשמרה. אפשר לחזור למסך הכניסה ולהתחבר.');await sb.auth.signOut({scope:'global'});}catch(e){say('עדכון הסיסמה נכשל. ייתכן שהקישור פג או שהסיסמה אינה עומדת בדרישות האבטחה.',true);}finally{b.disabled=false;}
+});</script></body></html>
