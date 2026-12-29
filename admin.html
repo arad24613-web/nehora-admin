@@ -73,7 +73,7 @@ pre{background:#faf7ee;border-radius:10px;padding:10px;font-size:12px;overflow:a
 @media(max-width:480px){.main{padding:16px 12px 70px}.two{grid-template-columns:1fr}.ph h2{font-size:20px}}
 .week{border:1px solid #d8d5c4;border-radius:10px;padding:10px}.wd{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:44px}.wd label{display:flex;align-items:center;gap:8px;min-width:100px;min-height:44px}.wd input[type=checkbox]{width:22px;height:22px}.wd .hrs{display:flex;gap:6px;flex:1;min-width:190px}.wd .hrs input{flex:1;min-width:0;min-height:44px;font:inherit;border:1px solid #7d856c;border-radius:8px}
 .ed{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}.ed>div{min-width:0}.ed .card{margin-bottom:12px}.ed .bar{position:sticky;top:0;z-index:5;background:#f4f1e6;padding:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.pv{display:none}.pv.open{display:flex;position:fixed;inset:0;z-index:60;background:#f4f1e6;flex-direction:column;padding:8px;gap:8px}.pv .pvh{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.pv iframe{flex:1;min-height:0;width:100%;max-width:100%;margin:0 auto;border:1px solid #7d856c;border-radius:12px;background:#fff}.pv.phone iframe{max-width:390px}
+.pv{display:none}.pv.open{display:flex;position:fixed;inset:0;z-index:60;background:#f4f1e6;flex-direction:column;padding:8px;gap:8px}.pv .pvh{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.pv iframe{flex:1;min-height:0;width:100%;max-width:100%;margin:0 auto;border:1px solid #7d856c;border-radius:12px;background:#fff}.pv.phone iframe{max-width:390px}.preview-hint{font-size:13px;color:#40522c;font-weight:600}.ed .editor-selected{outline:3px solid #a16a12;outline-offset:2px}.pv .pvh button[aria-pressed="true"]{background:#556b2f;color:#fff}@media(min-width:1200px){.ed.preview-wide{grid-template-columns:minmax(320px,1fr) minmax(380px,1.24fr)}}
 @media(min-width:1200px){.ed{grid-template-columns:minmax(0,1fr) 400px;align-items:start}.pv{display:flex;flex-direction:column;gap:8px;position:sticky;top:10px;height:calc(100vh - 20px)}.top~* .pv .x,.pv:not(.open) .x{display:none}}
 @media(max-width:860px){.ed .bar{top:52px}}
 @media(forced-colors:active){.btn,.nv.on{border:2px solid ButtonText}}
@@ -527,10 +527,43 @@ async function pDesign(root){
   try{const s=JSON.parse(localStorage.getItem(DRAFT_KEY));if(s)d=normalizeSite(s)}catch(e){}
   const KEYS=['texts','categories','logo','layout','banner'],LABEL={texts:'טקסטים וכותרות',categories:'קטגוריות',logo:'לוגו',layout:'אזורי עמוד הבית',banner:'באנר'};
   const changed=()=>KEYS.filter(k=>JSON.stringify(d[k])!==JSON.stringify(live[k]));
-  const status=h('span',{role:'status'}),frame=h('iframe',{title:'תצוגה מקדימה של האתר',src:'index.html?preview=1'});
-  const send=()=>frame.contentWindow&&frame.contentWindow.postMessage({type:'nh-preview',draft:d},location.protocol==='file:'?'*':location.origin);
+  const previewURL=new URL(location.hostname==='arad24613-web.github.io'?'/nehora-plus/?preview=1':'index.html?preview=1',location.href);
+  const status=h('span',{role:'status'}),frame=h('iframe',{title:'תצוגה מקדימה של האתר',src:previewURL.href});
+  const previewHint=h('span',{class:'preview-hint',role:'status'},'לחצו בתצוגה על אזור כדי לערוך אותו');
+  let editMode=true,hovered=null;const boundDocs=new WeakSet();
+  const headings={biz:'biz_title',news:'news_title',tel:'tel_title',svc:'svc_title',events:'events_title',contact:'contact_title'};
+  function selectEditor(section,key,category){
+    const card=root.querySelector('[data-editor-section="'+section+'"]');if(!card)return;
+    root.querySelectorAll('.editor-selected').forEach(x=>x.classList.remove('editor-selected'));
+    card.classList.add('editor-selected');
+    let target=category?Array.from(card.querySelectorAll('[data-key]')).find(x=>x.getAttribute('data-key')===category)?.querySelector('input'):key?Array.from(card.querySelectorAll('[data-k]')).find(x=>x.getAttribute('data-k')===key):card.querySelector('input,textarea,button');
+    const panel=root.querySelector('.pv');if(panel&&panel.classList.contains('open'))panel.classList.remove('open');
+    (target||card).scrollIntoView({block:'center',behavior:'auto'});if(target)target.focus({preventScroll:true});
+    previewHint.textContent='נבחר: '+(card.querySelector('b')?.textContent||'אזור באתר');
+  }
+  function previewTarget(node){
+    if(!node||typeof node.closest!=='function')return null;
+    let el=node.closest('.logo');if(el)return{el,section:'logo'};
+    el=node.closest('.bnr');if(el){const key=node.closest('h2')?'title':node.closest('p')?'text':node.closest('a')?'linkText':null;return{el,section:'banner',key}}
+    el=node.closest('.chat');if(el)return{el,section:'texts',key:'chat_placeholder'};
+    el=node.closest('.bd');if(el)return{el,section:'texts',key:'board_heading'};
+    el=node.closest('.qn .qb');if(el){const label=el.textContent.trim();const cat=d.categories.find(c=>c.label.trim()===label);return{el,section:'categories',category:cat?.key}}
+    el=node.closest('#main h2');if(el){let page='home';try{page=frame.contentWindow.location.hash.slice(1).replace(/^[/]/,'').split('/')[0]||'home'}catch(e){}const key=page==='home'?'news_heading':headings[page];if(key)return{el,section:'texts',key}}
+    return null;
+  }
+  function clearHover(){if(hovered){hovered.classList.remove('nh-preview-hover');hovered=null}}
+  function bindPreview(){
+    let doc;try{const loc=frame.contentWindow.location;if(loc.origin!==previewURL.origin||!loc.pathname.startsWith(previewURL.pathname.replace(/index[.]html$/,''))||!new URLSearchParams(loc.search).has('preview'))return;doc=frame.contentDocument}catch(e){return}
+    if(!doc||boundDocs.has(doc)||!doc.head)return;boundDocs.add(doc);
+    const style=doc.createElement('style');style.textContent='.nh-preview-hover{outline:3px dashed #a16a12!important;outline-offset:3px;cursor:pointer!important}';doc.head.append(style);
+    doc.addEventListener('pointerover',e=>{if(!editMode)return;const hit=previewTarget(e.target);if(hovered!==hit?.el){clearHover();if(hit){hovered=hit.el;hovered.classList.add('nh-preview-hover')}}},true);
+    doc.addEventListener('pointerout',e=>{if(hovered&&(!e.relatedTarget?.nodeType||!hovered.contains(e.relatedTarget)))clearHover()},true);
+    doc.addEventListener('click',e=>{if(!editMode)return;const hit=previewTarget(e.target);if(!hit)return;e.preventDefault();e.stopImmediatePropagation();selectEditor(hit.section,hit.key,hit.category)},true);
+  }
+  frame.addEventListener('load',()=>{bindPreview();send()});
+  const send=()=>frame.contentWindow&&frame.contentWindow.postMessage({type:'nh-preview',draft:d},location.protocol==='file:'?'*':previewURL.origin);
   if(previewListener)removeEventListener('message',previewListener);
-  previewListener=e=>{if(e.source===frame.contentWindow&&e.data&&e.data.type==='nh-ready'){send();setTimeout(send,1200)}};
+  previewListener=e=>{if(e.source===frame.contentWindow&&(location.protocol==='file:'||e.origin===previewURL.origin)&&e.data&&e.data.type==='nh-ready'){bindPreview();send();setTimeout(send,1200)}};
   addEventListener('message',previewListener);
   let timer;
   function touch(){const c=changed();status.textContent=c.length?'טיוטה שלא פורסמה: '+c.map(k=>LABEL[k]).join(', '):'אין שינויים שלא פורסמו';try{c.length?localStorage.setItem(DRAFT_KEY,JSON.stringify(d)):localStorage.removeItem(DRAFT_KEY)}catch(e){}clearTimeout(timer);timer=setTimeout(send,250)}
@@ -552,18 +585,20 @@ async function pDesign(root){
   function paintCats(){const C=d.categories;catBox.replaceChildren(...C.map((c,i)=>h('div',{class:'row',style:'margin-bottom:6px','data-key':c.key},h('input',{class:'inp',style:'flex:1;min-width:120px',value:c.label,maxlength:30,'aria-label':'שם הקטגוריה',oninput:e=>{c.label=e.target.value;touch()}}),ibtn('up','g',()=>swap(C,i,i-1,paintCats),'העלאה: '+c.label),ibtn('down','g',()=>swap(C,i,i+1,paintCats),'הורדה: '+c.label),ibtn(c.visible?'eye':'eyeoff','g',()=>{c.visible=!c.visible;paintCats();touch()},(c.visible?'הסתרה: ':'הצגה: ')+c.label),!c.visible&&bdg('מוסתרת','m'))))}
   function build(){
     paintAreas();paintCats();
-    const card=(title,...kids)=>h('div',{class:'card'},h('b',{},title),...kids);
+    const card=(title,key,...kids)=>h('div',{class:'card','data-editor-section':key},h('b',{},title),...kids);
     const open=()=>{pv.classList.add('open');send()};
-    const pv=h('div',{class:'pv phone'},h('div',{class:'pvh'},h('b',{},'תצוגה מקדימה'),btn('טלפון / מחשב',null,'g',()=>pv.classList.toggle('phone')),h('span',{class:'x'},btn('חזרה לעריכה','x','g',()=>pv.classList.remove('open'))),h('span',{class:'x'},btn('פרסום','check','',publish))),frame);
+    const mode=btn(editMode?'מצב עריכה':'מצב גלישה','pal','g',()=>{editMode=!editMode;mode.textContent=editMode?'מצב עריכה':'מצב גלישה';mode.setAttribute('aria-pressed',String(editMode));mode.setAttribute('aria-label',mode.textContent);clearHover();previewHint.textContent=editMode?'לחצו בתצוגה על אזור כדי לערוך אותו':'אפשר לנווט ולבדוק את האתר';});mode.setAttribute('aria-pressed',String(editMode));
+    const size=btn('טלפון / מחשב',null,'g',()=>{pv.classList.toggle('phone');pv.closest('.ed')?.classList.toggle('preview-wide',!pv.classList.contains('phone'))});
+    const pv=h('div',{class:'pv phone'},h('div',{class:'pvh'},h('b',{},'תצוגה מקדימה'),mode,size,h('span',{class:'x'},btn('חזרה לעריכה','x','g',()=>pv.classList.remove('open'))),h('span',{class:'x'},btn('פרסום','check','',publish))),previewHint,frame);
     const go=(k,l)=>h('a',{class:'btn g',href:'#'+k},l);
     root.replaceChildren(h('div',{class:'ph'},h('h2',{},'עריכת האתר')),h('div',{class:'ed'},h('div',{},
       h('div',{class:'bar'},btn('תצוגה מקדימה','eye','g',open),btn('פרסום','check','',publish),btn('ביטול הטיוטה','undo','g',async()=>{if(!changed().length)return;if(!await confirmDlg('לבטל את כל השינויים שלא פורסמו?','ביטול הטיוטה','undo',''))return;d=structuredClone(live);build();touch()}),status),
-      card('לוגו',image('לוגו האתר','logo',()=>d.logo.url,u=>d.logo.url=u)),
-      card('כותרות וטקסטים',h('p',{},'שדה ריק = הטקסט המקורי.'),TEXTS.map(([k,l,ph])=>input(d.texts,k,l,{ph}))),
-      card('באנר בעמוד הבית',h('p',{},'ריק = הבאנר לא מוצג.'),input(d.banner,'title','כותרת'),input(d.banner,'text','טקסט',{area:1,max:600}),image('תמונה','banner',()=>d.banner.image,u=>d.banner.image=u),input(d.banner,'alt','תיאור התמונה (לקוראי מסך)',{max:150}),input(d.banner,'link','קישור (לא חובה)',{ltr:1,max:300,ph:'www.example.co.il'}),input(d.banner,'linkText','טקסט כפתור הקישור',{ph:'לפרטים',max:40})),
-      card('אזורי עמוד הבית: סדר והצגה',areaBox),
-      card('קטגוריות: שם, סדר והצגה',catBox),
-      card('עריכת התוכן עצמו',h('p',{},'נשמר בדף המתאים, עם תצוגה מקדימה וסדר פריטים.'),h('div',{class:'row'},go('businesses','עסקים, שעות וקישורים'),go('phones','טלפונים'),go('services','שירותים'),go('content','עדכונים ואירועים'),go('board','לוח מודעות'),go('promos','פרסומות')))),pv));
+      card('לוגו','logo',image('לוגו האתר','logo',()=>d.logo.url,u=>d.logo.url=u)),
+      card('כותרות וטקסטים','texts',h('p',{},'שדה ריק = הטקסט המקורי.'),TEXTS.map(([k,l,ph])=>input(d.texts,k,l,{ph}))),
+      card('באנר בעמוד הבית','banner',h('p',{},'ריק = הבאנר לא מוצג.'),input(d.banner,'title','כותרת'),input(d.banner,'text','טקסט',{area:1,max:600}),image('תמונה','banner',()=>d.banner.image,u=>d.banner.image=u),input(d.banner,'alt','תיאור התמונה (לקוראי מסך)',{max:150}),input(d.banner,'link','קישור (לא חובה)',{ltr:1,max:300,ph:'www.example.co.il'}),input(d.banner,'linkText','טקסט כפתור הקישור',{ph:'לפרטים',max:40})),
+      card('אזורי עמוד הבית: סדר והצגה','areas',areaBox),
+      card('קטגוריות: שם, סדר והצגה','categories',catBox),
+      card('עריכת התוכן עצמו','content',h('p',{},'נשמר בדף המתאים, עם תצוגה מקדימה וסדר פריטים.'),h('div',{class:'row'},go('businesses','עסקים, שעות וקישורים'),go('phones','טלפונים'),go('services','שירותים'),go('content','עדכונים ואירועים'),go('board','לוח מודעות'),go('promos','פרסומות')))),pv));
   }
   build();touch();
 }
@@ -676,7 +711,7 @@ function renderLogin(msg){
     const ok=await verifyAdmin(session);if(!ok){session=null;return renderLogin('לחשבון זה אין הרשאת מנהל.')}
     renderShell(session.user);
   });
-  app.replaceChildren(h('div',{class:'login'},h('h1',{},'ניהול נהורה+'),h('p',{},'כניסה למנהלי האתר בלבד'),form));
+  app.replaceChildren(h('div',{class:'login'},h('h1',{},'ניהול נהורה+'),h('p',{},'כניסה למנהלי האתר בלבד'),form,h('a',{href:'./reset.html',style:'display:block;margin-top:14px;text-align:center;color:#40522c;font-weight:600'},'שכחתי סיסמה')));
 }
 async function verifyAdmin(s){
   const {data}=await sb.from('admins').select('user_id').eq('user_id',s.user.id).maybeSingle();
