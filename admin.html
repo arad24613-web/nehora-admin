@@ -172,7 +172,7 @@ const fail=e=>{console.error('[admin]',e);toast(errText(e),'err');return false};
 
 /* ===== מנוי לשינויים בזמן אמת ===== */
 function watch(table,cb,event='*'){const ch=sb.channel('rt-'+table+'-'+(++uid)).on('postgres_changes',{event,schema:'public',table},debounce(cb,250)).subscribe();subs.push(ch)}
-function clearSubs(){subs.forEach(c=>sb.removeChannel(c));subs=[]}
+function clearSubs(){clearInterval(jobsTimer);subs.forEach(c=>sb.removeChannel(c));subs=[]}
 
 /* ===== טפסים: הגדרת שדות, אימות והעלאת תמונות ===== */
 const WDAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
@@ -361,6 +361,53 @@ async function pBizReq(root){
   watch('business_requests',load);await load();
 }
 
+function jobToday(){return new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Jerusalem",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())}
+function jobDate(d){return d.split("-").reverse().join(".")}
+let jobsTimer;
+async function pJobs(root){
+ let filter="pending",rows=[],loading=false;
+ const box=h("div"),pills=h("div",{class:"pills"});
+ root.replaceChildren(h("div",{class:"ph"},h("h2",{},"דרושים"),btn("רענון",null,"",load)),pills,box);
+ function state(r){return ["pending","approved"].includes(r.status)&&r.end_date<jobToday()?"expired":r.status}
+ const tabs={pending:"ממתינות",approved:"מפורסמות",closed:"הוסרו",rejected:"נדחו",expired:"פג תוקף",all:"הכול"};
+ async function load(){
+   if(loading)return;
+   loading=true;
+   try{
+    const {data,error}=await sb.from("job_posts").select("*").order("created_at",{ascending:false});
+    if(error)throw error;
+    rows=data;paint();refreshBadges()
+   }catch(e){box.replaceChildren(h("p",{class:"err",role:"alert"},errText(e)))}finally{loading=false}
+ }
+ async function moderate(r,next,label){
+   if(next==="approved"&&r.end_date<jobToday()){toast("תוקף המודעה פג","err");return load()}
+   if(!await confirmDlg(label+" — "+r.role_title+" · "+r.business_name+"?",label,next==="approved"?"check":"x",next==="approved"?"":"d"))return;
+   const {data,error}=await sb.from("job_posts").update({status:next}).eq("id",r.id).eq("status",r.status).select("id");
+   if(error)return fail(error);
+   if(!data.length)toast("מצב המודעה השתנה. הרשימה מתעדכנת.","err");
+   else toast(next==="approved"?"המשרה אושרה ותוצג באתר":next==="closed"?"המשרה הוסרה מהאתר":"המודעה נדחתה");
+   await load()
+ }
+ function card(r){
+   const k=state(r);
+   const action=(to,label,cls="")=>btn(label,null,cls,()=>moderate(r,to,label));
+   return h("article",{class:"card",style:"margin:12px 0;overflow-wrap:anywhere","data-id":r.id},
+    h("h3",{},r.role_title+" · "+r.business_name),
+    h("p",{},tabs[k]+" · בתוקף עד "+jobDate(r.end_date)+" כולל"),
+    h("p",{style:"white-space:pre-wrap;margin:10px 0"},r.details),
+    r.pay&&h("p",{},"שכר: "+r.pay),
+    h("p",{},"טלפון: ",h("bdi",{dir:"ltr"},r.phone),r.whatsapp&&" · וואטסאפ: ",r.whatsapp&&h("bdi",{dir:"ltr"},r.whatsapp)),
+    h("div",{style:"display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"},
+    k==="pending"&&action("approved","אישור ופרסום"),k==="pending"&&action("rejected","דחייה","d"),k==="approved"&&action("closed","הסרה מהאתר","d")))
+ }
+ function paint(){
+  pills.replaceChildren(...Object.entries(tabs).map(([k,v])=>h("button",{class:"pill"+(filter===k?" on":""),"aria-pressed":String(filter===k),onclick:()=>{filter=k;paint()}},v+" ("+rows.filter(r=>k==="all"||state(r)===k).length+")")));
+  const list=rows.filter(r=>filter==="all"||state(r)===filter);
+  box.replaceChildren(...(list.length?list.map(card):[h("p",{class:"card empty"},"אין מודעות בקבוצה זו.")]))
+ }
+ jobsTimer=setInterval(()=>{if(!document.hidden&&!document.querySelector(".ov")&&!root.contains(document.activeElement))load()},30000);
+ await load()
+}
 async function pReviews(root){
   let filter='pending',rows=[],names={};const box=h('div'),pills=h('div',{class:'pills'});
   root.replaceChildren(h('div',{class:'ph'},h('h2',{},'ביקורות')),pills,box);
@@ -660,13 +707,13 @@ async function pDiag(root){
   root.replaceChildren(h('div',{class:'ph'},h('h2',{},'בדיקת חיבור'),btn('הרצה מחדש','check','g',run)),h('p',{style:'margin-bottom:12px;font-size:14px'},'בדיקה של ההתחברות, ההרשאות, הכתיבה וההעלאה. הדוח אינו כולל אסימונים או סיסמאות.'),out);
   await run();
 }
-const PAGES=[['dashboard','לוח בקרה','dash',pDashboard],['businesses','עסקים','store',pBusinesses],['bizreq','עסקים ממתינים לאישור','store',pBizReq,'biz'],['reviews','ביקורות','star',pReviews,'rev'],['inquiries','פניות תושבים','inbox',pInquiries,'inq'],['board','לוח מודעות','mega',pBoard],['promos','פרסומות','tag',pPromos],['phones','טלפונים חשובים','phone',r=>pContent(r,'phones')],['services','שירותים קהילתיים','pin',r=>pContent(r,'services')],['content','תוכן וקטגוריות','layers',pContent],['assistant','עוזר חכם','bot',pAssistant],['design','עריכת האתר','pal',pDesign],['history','היסטוריה ושחזור','hist',pHistory],['diag','בדיקת חיבור','check',pDiag]];
+const PAGES=[['dashboard','לוח בקרה','dash',pDashboard],['businesses','עסקים','store',pBusinesses],['bizreq','עסקים ממתינים לאישור','store',pBizReq,'biz'],['jobs','דרושים','store',pJobs,'jobs'],['reviews','ביקורות','star',pReviews,'rev'],['inquiries','פניות תושבים','inbox',pInquiries,'inq'],['board','לוח מודעות','mega',pBoard],['promos','פרסומות','tag',pPromos],['phones','טלפונים חשובים','phone',r=>pContent(r,'phones')],['services','שירותים קהילתיים','pin',r=>pContent(r,'services')],['content','תוכן וקטגוריות','layers',pContent],['assistant','עוזר חכם','bot',pAssistant],['design','עריכת האתר','pal',pDesign],['history','היסטוריה ושחזור','hist',pHistory],['diag','בדיקת חיבור','check',pDiag]];
 async function refreshBadges(){
   if(!sb||!session)return;
   const c=(t,s)=>sb.from(t).select('*',{count:'exact',head:true}).eq('status',s).then(r=>r.count||0,()=>0);
-  const [i,r,bz]=await Promise.all([c('inquiries','new'),c('reviews','pending'),c('business_requests','pending')]);
+  const [jobs,i,r,bz]=await Promise.all([sb.from('job_posts').select('id',{count:'exact',head:true}).eq('status','pending').gte('end_date',jobToday()).then(x=>x.count||0,()=>0),c('inquiries','new'),c('reviews','pending'),c('business_requests','pending')]);
   const set=(k,n)=>{const e=document.querySelector(`[data-badge="${k}"]`);if(e){e.textContent=n;e.style.display=n?'':'none'}};
-  set('inq',i);set('rev',r);set('biz',bz);const tot=i+r+bz;document.title=(tot?`(${tot}) `:'')+'ניהול נהורה+';
+  set('inq',i);set('rev',r);set('biz',bz);set('jobs',jobs);const tot=i+r+bz+jobs;document.title=(tot?`(${tot}) `:'')+'ניהול נהורה+';
 }
 function route(){
   const [pg,sub]=(location.hash.replace(/^#\/?/,'')||'dashboard').split('/');
